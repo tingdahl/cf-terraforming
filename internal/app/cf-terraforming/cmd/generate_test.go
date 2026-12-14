@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -87,6 +88,25 @@ func TestGenerate_ResourceNotSupportedV4(t *testing.T) {
 	output, err := executeCommandC(rootCmd, "generate", "--resource-type", "notreal")
 	assert.Nil(t, err)
 	assert.Equal(t, `"notreal" is not yet supported for automatic generation`, output)
+}
+
+func TestGenerate_installedTerraformPath(t *testing.T) {
+	installPath := filepath.Join("cache", "cf-terraforming", "terraform")
+
+	tests := map[string]struct {
+		goos string
+		want string
+	}{
+		"windows": {goos: "windows", want: filepath.Join(installPath, "terraform.exe")},
+		"linux":   {goos: "linux", want: filepath.Join(installPath, "terraform")},
+		"darwin":  {goos: "darwin", want: filepath.Join(installPath, "terraform")},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, installedTerraformPath(installPath, tc.goos))
+		})
+	}
 }
 
 func TestResourceGenerationV4(t *testing.T) {
@@ -368,7 +388,8 @@ func TestResourceGenerationV5(t *testing.T) {
 		// "cloudflare teams location":                          {identiferType: "account", resourceType: "cloudflare_teams_location", testdataFilename: "cloudflare_teams_location"},
 		// "cloudflare teams proxy endpoint":                    {identiferType: "account", resourceType: "cloudflare_teams_proxy_endpoint", testdataFilename: "cloudflare_teams_proxy_endpoint"},
 		// "cloudflare teams rule":                              {identiferType: "account", resourceType: "cloudflare_teams_rule", testdataFilename: "cloudflare_teams_rule"},
-		"cloudflare total tls": {identiferType: "zone", resourceType: "cloudflare_total_tls", testdataFilename: "cloudflare_total_tls"},
+		"cloudflare total tls":             {identiferType: "zone", resourceType: "cloudflare_total_tls", testdataFilename: "cloudflare_total_tls"},
+		"cloudflare universal ssl setting": {identiferType: "zone", resourceType: "cloudflare_universal_ssl_setting", testdataFilename: "cloudflare_universal_ssl_setting"},
 		// "cloudflare tunnel":                                  {identiferType: "account", resourceType: "cloudflare_tunnel", testdataFilename: "cloudflare_tunnel"},
 		//"cloudflare turnstile_widget":            {identiferType: "account", resourceType: "cloudflare_turnstile_widget", testdataFilename: "cloudflare_turnstile_widget"},
 		"cloudflare turnstile widget no domains": {identiferType: "account", resourceType: "cloudflare_turnstile_widget", testdataFilename: "cloudflare_turnstile_widget_no_domains"},

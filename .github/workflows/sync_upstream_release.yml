@@ -95,13 +95,30 @@ jobs:
           set -euo pipefail
 
           git checkout -B "${BRANCH}" origin/master
-          git merge "${TAG_REF}" -m "Merging upstream tag ${TAG}"
+          merge_status=0
+          git merge --no-commit --no-ff "${TAG_REF}" || merge_status=$?
+
+          if [[ "${merge_status}" -ne 0 ]] && ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+            echo "git merge failed unexpectedly with exit code ${merge_status}"
+            exit "${merge_status}"
+          fi
 
           # Keep fork-owned workflows as-is so this automation never tries to
           # push upstream workflow changes and does not need workflows:write.
-          git reset origin/master -- .github/workflows
+          git rm -rf --ignore-unmatch .github/workflows >/dev/null
           rm -rf .github/workflows
           git checkout origin/master -- .github/workflows
+
+          unmerged="$(git diff --name-only --diff-filter=U)"
+          if [[ -n "${unmerged}" ]]; then
+            echo "Merge conflicts remain outside .github/workflows:"
+            echo "${unmerged}"
+            exit 1
+          fi
+
+          if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+            git commit -m "Merging upstream tag ${TAG}"
+          fi
 
           sed "s/VERSION/${TAG}/g" snap/local/snapcraft.yaml.template > snap/snapcraft.yaml
 

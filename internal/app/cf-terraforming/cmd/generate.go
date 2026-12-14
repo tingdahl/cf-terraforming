@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -39,6 +40,17 @@ var (
 	}
 
 	deprecatedResources = []string{"cloudflare_firewall_rule"}
+
+	// resourcesWithoutInjectedZoneID have an optional zone_id that isn't the
+	// zone the resource lives in, so --zone isn't written into it. zone_id is
+	// written only when the API response carries one.
+	//
+	// cloudflare_origin_ca_certificate: zone_id is only for keyless
+	// certificates, isn't read back, and forces replacement, so writing it
+	// would plan a replace of every imported certificate.
+	resourcesWithoutInjectedZoneID = map[string]bool{
+		"cloudflare_origin_ca_certificate": true,
+	}
 )
 
 func init() {
@@ -461,7 +473,7 @@ func generateResources() func(cmd *cobra.Command, args []string) {
 
 					var customerManagedCertificates []cfv0.CertificatePack
 					for _, r := range jsonPayload {
-						if r.Type != "universal" {
+						if r.Type == orderableCertificatePackType {
 							customerManagedCertificates = append(customerManagedCertificates, r)
 						}
 					}
@@ -1563,7 +1575,7 @@ func generateResources() func(cmd *cobra.Command, args []string) {
 						continue
 					}
 
-					if attrName == "zone_id" && zoneID != "" && accountID == "" {
+					if attrName == "zone_id" && zoneID != "" && accountID == "" && !resourcesWithoutInjectedZoneID[resourceType] {
 						writeAttrLine(attrName, zoneID, "", resource)
 						continue
 					}
@@ -1636,7 +1648,7 @@ func findOrInstallTerraform() (string, error) {
 	log.WithFields(logrus.Fields{
 		"terraform-install-path": installPath,
 	}).Info("Using explicit Terraform install path")
-	expectedBinaryPath := filepath.Join(installPath, "terraform")
+	expectedBinaryPath := installedTerraformPath(installPath, runtime.GOOS)
 
 	// Check if the binary already exists in our persistent location.
 	if _, err := os.Stat(expectedBinaryPath); err == nil {
@@ -1693,4 +1705,15 @@ func findOrInstallTerraform() (string, error) {
 
 	log.Debugf("Terraform installed successfully.")
 	return expectedBinaryPath, nil
+}
+
+// installedTerraformPath returns where findOrInstallTerraform keeps the
+// Terraform binary in installPath. Windows can only run it with an .exe
+// extension.
+func installedTerraformPath(installPath, goos string) string {
+	name := "terraform"
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(installPath, name)
 }
