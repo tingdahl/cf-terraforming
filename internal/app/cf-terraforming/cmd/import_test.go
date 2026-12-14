@@ -18,12 +18,24 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// Certificate pack IDs in testdata/cloudflare/v5/cloudflare_certificate_pack.yaml.
+// Only the advanced pack can be managed by cloudflare_certificate_pack.
+const (
+	certPackAdvancedID  = "3822ff90-ea29-44df-9e55-21300bb9419b"
+	certPackUniversalID = "0b8b4c4e-3f1a-4b4e-9a0e-6c7d2a1e5f10"
+	certPackTotalTLSID  = "7d2f9a61-5c3e-4d8b-8f6a-2e1b0c9d4a73"
+)
+
 func TestResourceImportV5(t *testing.T) {
 	tests := map[string]struct {
 		identiferType    string
 		resourceType     string
 		testdataFilename string
 		cliFlags         string
+		// Optional substrings the output must (or must not) contain, for cases
+		// where the exact set of imported objects matters.
+		wantContains    []string
+		wantNotContains []string
 	}{
 		"cloudflare account":                                       {identiferType: "account", resourceType: "cloudflare_account", testdataFilename: "cloudflare_account"},
 		"cloudflare address map":                                   {identiferType: "account", resourceType: "cloudflare_address_map", testdataFilename: "cloudflare_address_map"},
@@ -34,7 +46,7 @@ func TestResourceImportV5(t *testing.T) {
 		"cloudflare account member":                                {identiferType: "account", resourceType: "cloudflare_account_member", testdataFilename: "cloudflare_account_member"},
 		"cloudflare api shield operation":                          {identiferType: "zone", resourceType: "cloudflare_api_shield_operation", testdataFilename: "cloudflare_api_shield_operation"},
 		"cloudflare bot management":                                {identiferType: "zone", resourceType: "cloudflare_bot_management", testdataFilename: "cloudflare_bot_management"},
-		"cloudflare certificate pack":                              {identiferType: "zone", resourceType: "cloudflare_certificate_pack", testdataFilename: "cloudflare_certificate_pack"},
+		"cloudflare certificate pack":                              {identiferType: "zone", resourceType: "cloudflare_certificate_pack", testdataFilename: "cloudflare_certificate_pack", wantContains: []string{certPackAdvancedID}, wantNotContains: []string{certPackUniversalID, certPackTotalTLSID}},
 		"cloudflare custom hostname fallback origin":               {identiferType: "zone", resourceType: "cloudflare_custom_hostname_fallback_origin", testdataFilename: "cloudflare_custom_hostname_fallback_origin"},
 		"cloudflare custom hostname":                               {identiferType: "zone", resourceType: "cloudflare_custom_hostname", testdataFilename: "cloudflare_custom_hostname"},
 		"cloudflare email routing address":                         {identiferType: "account", resourceType: "cloudflare_email_routing_address", testdataFilename: "cloudflare_email_routing_address"},
@@ -64,7 +76,7 @@ func TestResourceImportV5(t *testing.T) {
 		"cloudflare dns zone transfers peer":                       {identiferType: "account", resourceType: "cloudflare_dns_zone_transfers_peer", testdataFilename: "cloudflare_dns_zone_transfers_peer"},
 		"cloudflare dns zone transfers tsig":                       {identiferType: "account", resourceType: "cloudflare_dns_zone_transfers_tsig", testdataFilename: "cloudflare_dns_zone_transfers_tsig"},
 		"cloudflare list":                                          {identiferType: "account", resourceType: "cloudflare_list", testdataFilename: "cloudflare_list"},
-		"cloudflare list item":                                     {identiferType: "account", resourceType: "cloudflare_list_item", testdataFilename: "cloudflare_list_item", cliFlags: "cloudflare_list_item=2a4b8b2017aa4b3cb9e1151b52c81d22"},
+		"cloudflare list item":                                     {identiferType: "account", resourceType: "cloudflare_list_item", testdataFilename: "cloudflare_list_item", cliFlags: "cloudflare_list_item=2a4b8b2017aa4b3cb9e1151b52c81d22", wantContains: []string{" f037e56e89293a057740de681ac9abbe/2a4b8b2017aa4b3cb9e1151b52c81d22/6cafa626bdb6453fac7a9be3aacf73ca\n", " f037e56e89293a057740de681ac9abbe/2a4b8b2017aa4b3cb9e1151b52c81d22/7d1e3b0a5c2f4e8d9a6b1c0f2e3d4a5b\n"}, wantNotContains: []string{"{account_identifier}", "{list_id}", "{item_id}"}},
 		"cloudflare logpush job":                                   {identiferType: "account", resourceType: "cloudflare_logpush_job", testdataFilename: "cloudflare_logpush_job"},
 		"cloudflare notification policy":                           {identiferType: "account", resourceType: "cloudflare_notification_policy", testdataFilename: "cloudflare_notification_policy"},
 		"cloudflare notification policy webhooks":                  {identiferType: "account", resourceType: "cloudflare_notification_policy_webhooks", testdataFilename: "cloudflare_notification_policy_webhooks"},
@@ -94,6 +106,7 @@ func TestResourceImportV5(t *testing.T) {
 		"cloudflare regional hostnames":                            {identiferType: "zone", resourceType: "cloudflare_regional_hostname", testdataFilename: "cloudflare_regional_hostname"},
 		"cloudflare regional tiered cache":                         {identiferType: "zone", resourceType: "cloudflare_regional_tiered_cache", testdataFilename: "cloudflare_regional_tiered_cache"},
 		"cloudflare total tls":                                     {identiferType: "zone", resourceType: "cloudflare_total_tls", testdataFilename: "cloudflare_total_tls"},
+		"cloudflare universal ssl setting":                         {identiferType: "zone", resourceType: "cloudflare_universal_ssl_setting", testdataFilename: "cloudflare_universal_ssl_setting"},
 		"cloudflare turnstile widget no domains":                   {identiferType: "account", resourceType: "cloudflare_turnstile_widget", testdataFilename: "cloudflare_turnstile_widget_no_domains"},
 		"cloudflare url normalization settings":                    {identiferType: "zone", resourceType: "cloudflare_url_normalization_settings", testdataFilename: "cloudflare_url_normalization_settings"},
 		"cloudflare waiting room event":                            {identiferType: "zone", resourceType: "cloudflare_waiting_room_event", testdataFilename: "cloudflare_waiting_room_event", cliFlags: "cloudflare_waiting_room_event=e7f9e4c190ea8d6c66cab32ac110f39a"},
@@ -228,6 +241,38 @@ func TestResourceImportV5(t *testing.T) {
 			assert.NotEmpty(t, output, fmt.Sprintf("should have output. But got %s", output))
 			assert.NoError(t, err, fmt.Sprintf("should not have an error. But got %+v", err))
 			assert.True(t, strings.Contains(output, "terraform import"), fmt.Sprintf("should match %s", output))
+			for _, s := range tc.wantContains {
+				assert.Contains(t, output, s)
+			}
+			for _, s := range tc.wantNotContains {
+				assert.NotContains(t, output, s)
+			}
 		})
 	}
+}
+
+func TestBuildNestedImportAddress(t *testing.T) {
+	origProvider, origAccount := providerVersionString, accountID
+	t.Cleanup(func() { providerVersionString, accountID = origProvider, origAccount })
+
+	providerVersionString = "5.0.0"
+	accountID = "f037e56e89293a057740de681ac9abbe"
+
+	got, ok := buildNestedImportAddress("cloudflare_list_item", "6cafa626bdb6453fac7a9be3aacf73ca", map[string]interface{}{
+		"list_id": "2a4b8b2017aa4b3cb9e1151b52c81d22",
+	})
+	assert.True(t, ok)
+	assert.Equal(t, "f037e56e89293a057740de681ac9abbe/2a4b8b2017aa4b3cb9e1151b52c81d22/6cafa626bdb6453fac7a9be3aacf73ca", got)
+
+	_, ok = buildNestedImportAddress("cloudflare_list_item", "6cafa626bdb6453fac7a9be3aacf73ca", map[string]interface{}{})
+	assert.False(t, ok, "missing list_id falls back to buildRawImportAddress")
+
+	_, ok = buildNestedImportAddress("cloudflare_list", "2a4b8b2017aa4b3cb9e1151b52c81d22", map[string]interface{}{})
+	assert.False(t, ok, "resources not handled here fall back to buildRawImportAddress")
+
+	providerVersionString = "4.52.0"
+	_, ok = buildNestedImportAddress("cloudflare_list_item", "6cafa626bdb6453fac7a9be3aacf73ca", map[string]interface{}{
+		"list_id": "2a4b8b2017aa4b3cb9e1151b52c81d22",
+	})
+	assert.False(t, ok, "v4 uses resourceImportStringFormats")
 }

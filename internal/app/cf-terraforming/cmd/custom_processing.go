@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	cfv0 "github.com/cloudflare/cloudflare-go"
@@ -30,6 +30,10 @@ import (
 // Both subcommands derive that set and that order independently, which is how
 // they drifted apart. The helpers below are the single definition of both, so
 // the two paths cannot disagree again without someone deleting a call site.
+//
+// Filters that run inside getAPIResponse (via processCustomCasesV5) are shared
+// by both subcommands under provider v5 as well, for example
+// keepOrderableCertificatePacks.
 
 // stringAttr reads a string attribute from an unmarshalled API object,
 // returning "" when the row is not an object or the key is absent or not a
@@ -109,6 +113,42 @@ func sortResourcesForStableNaming(response *[]interface{}, resourceType string) 
 	})
 }
 
+// orderableCertificatePackType is the only certificate pack type that can be
+// ordered through POST /zones/{zone_id}/ssl/certificate_packs/order, and so the
+// only value the provider accepts for `cloudflare_certificate_pack.type` (v4
+// and v5 alike).
+//
+// The list endpoint also returns packs Cloudflare creates on the zone's behalf,
+// such as "universal" (Universal SSL, `cloudflare_universal_ssl_setting`) and
+// "total_tls" (`cloudflare_total_tls`). Configuration generated for those fails
+// `terraform validate`, and import blocks for them name resources Terraform
+// cannot create.
+const orderableCertificatePackType = "advanced"
+
+// keepOrderableCertificatePacks removes certificate packs the provider cannot
+// manage, keeping only the orderable type. Both `generate` and `import` reach
+// this through getAPIResponse under provider v5, so they enumerate the same set.
+//
+// Each skipped pack is logged so that users can tell why a pack they can see in
+// the dashboard is missing from the output.
+func keepOrderableCertificatePacks(response *[]interface{}) {
+	filtered := make([]interface{}, 0, len(*response))
+	for _, r := range *response {
+		packType := stringAttr(r, "type")
+		if packType == orderableCertificatePackType {
+			filtered = append(filtered, r)
+			continue
+		}
+		log.WithFields(logrus.Fields{
+			"resource": "cloudflare_certificate_pack",
+			"id":       stringAttr(r, "id"),
+			"type":     packType,
+		}).Info(`skipping certificate pack: only "advanced" packs can be managed as cloudflare_certificate_pack; ` +
+			`manage Universal SSL and Total TLS with cloudflare_universal_ssl_setting and cloudflare_total_tls`)
+	}
+	*response = filtered
+}
+
 func processCustomCasesV5(response *[]interface{}, resourceType string, pathParam string) {
 	resourceCount := len(*response)
 	switch resourceType {
@@ -122,6 +162,8 @@ func processCustomCasesV5(response *[]interface{}, resourceType string, pathPara
 				delete((*response)[i].(map[string]interface{})["managed_response_headers"].([]interface{})[j].(map[string]interface{}), "has_conflict")
 			}
 		}
+	case "cloudflare_certificate_pack":
+		keepOrderableCertificatePacks(response)
 	case "cloudflare_r2_bucket":
 		denestResponses(response, resourceCount, "buckets")
 	case "cloudflare_account_member":
@@ -247,7 +289,7 @@ func processCustomCasesV5(response *[]interface{}, resourceType string, pathPara
 	case "cloudflare_pages_domain":
 		addAttributeKeyValue(response, resourceCount, "project_name", pathParam)
 	case "cloudflare_list_item":
-		remapProperty(response, resourceCount, "id", "list_id")
+		addAttributeKeyValue(response, resourceCount, "list_id", pathParam)
 	case "cloudflare_api_shield_schema":
 		remapProperty(response, resourceCount, "source", "file")
 	case "cloudflare_api_shield_discovery_operation":
@@ -589,6 +631,7 @@ func getAPIResponse(result *http.Response, pathParams []string, endpoints ...str
 	for i, baseEndpoint := range endpoints {
 		page := 1
 		totalPages := 1
+		cursor := ""
 		param := ""
 		if len(pathParams) > 0 {
 			param = pathParams[i]
@@ -596,15 +639,14 @@ func getAPIResponse(result *http.Response, pathParams []string, endpoints ...str
 
 		for {
 			var endpoint string
-			// no page param for first request
-			if page == 1 {
+			switch {
+			case cursor != "":
+				endpoint = appendQueryParam(baseEndpoint, "cursor", cursor)
+			case page > 1:
+				endpoint = appendQueryParam(baseEndpoint, "page", strconv.Itoa(page))
+			default:
+				// no pagination param for the first request
 				endpoint = baseEndpoint
-			} else {
-				sep := "?"
-				if strings.Contains(baseEndpoint, "?") {
-					sep = "&"
-				}
-				endpoint = fmt.Sprintf("%s%spage=%d", baseEndpoint, sep, page)
 			}
 
 			err := api.Get(context.Background(), endpoint, nil, &result)
@@ -643,6 +685,19 @@ func getAPIResponse(result *http.Response, pathParams []string, endpoints ...str
 			processCustomCasesV5(&jsonStructData, resourceType, param)
 			allResults = append(allResults, jsonStructData...)
 
+			// Cursor-paginated endpoints (for example, list items) return
+			// `result_info.cursors.after` instead of `result_info.total_pages`.
+			// Follow the cursor until the API stops returning one. The
+			// comparison against the current cursor guards against a server
+			// that echoes the same cursor back.
+			if after := gjson.Get(string(body), "result_info.cursors.after").String(); after != "" && after != cursor {
+				cursor = after
+				continue
+			}
+			if cursor != "" {
+				break
+			}
+
 			if page == 1 {
 				totalPagesVal := gjson.Get(string(body), "result_info.total_pages")
 				if totalPagesVal.Exists() {
@@ -657,6 +712,16 @@ func getAPIResponse(result *http.Response, pathParams []string, endpoints ...str
 		}
 	}
 	return allResults, nil
+}
+
+// appendQueryParam adds a query parameter to an endpoint that may already
+// contain a query string.
+func appendQueryParam(endpoint, key, value string) string {
+	sep := "?"
+	if strings.Contains(endpoint, "?") {
+		sep = "&"
+	}
+	return endpoint + sep + key + "=" + url.QueryEscape(value)
 }
 
 func isSupportedPathParam(resources []string, rType string) bool {

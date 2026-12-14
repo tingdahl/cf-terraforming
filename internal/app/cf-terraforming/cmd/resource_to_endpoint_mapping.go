@@ -83,6 +83,10 @@ var resourceToEndpoint = map[string]map[string]string{
 		"list": "",
 		"get":  "/zones/{zone_id}/acm/total_tls",
 	},
+	"cloudflare_universal_ssl_setting": {
+		"list": "",
+		"get":  "/zones/{zone_id}/ssl/universal/settings",
+	},
 	"cloudflare_argo_smart_routing": {
 		"list": "",
 		"get":  "/zones/{zone_id}/argo/smart_routing",
@@ -407,17 +411,14 @@ var resourceToEndpoint = map[string]map[string]string{
 		"list": "/accounts/{account_id}/pages/projects/{project_name}/domains",
 		"get":  "/accounts/{account_id}/pages/projects/{project_name}/domains/{domain_name}",
 	},
-	"cloudflare_registrar_domain": {
-		"list": "/accounts/{account_id}/registrar/domains",
-		"get":  "/accounts/{account_id}/registrar/domains/{domain_name}",
-	},
 	"cloudflare_list": {
 		"list": "/accounts/{account_id}/rules/lists",
 		"get":  "/accounts/{account_id}/rules/lists/{list_id}",
 	},
 	"cloudflare_list_item": {
-		"list": "/accounts/{account_id}/rules/lists/{list_id}/items",
-		"get":  "/accounts/{account_identifier}/rules/lists/{list_id}/items/{item_id}",
+		// per_page=500 is the API maximum; it keeps large lists to a few requests.
+		"list": "/accounts/{account_id}/rules/lists/{list_id}/items?per_page=500",
+		"get":  "/accounts/{account_id}/rules/lists/{list_id}/items/{item_id}",
 	},
 	"cloudflare_stream": {
 		"list": "/accounts/{account_id}/stream",
@@ -498,10 +499,6 @@ var resourceToEndpoint = map[string]map[string]string{
 	"cloudflare_workers_for_platforms_dispatch_namespace": {
 		"list": "/accounts/{account_id}/workers/dispatch/namespaces",
 		"get":  "/accounts/{account_id}/workers/dispatch/namespaces/{dispatch_namespace}",
-	},
-	"cloudflare_workers_for_platforms_script_secret": {
-		"list": "/accounts/{account_id}/workers/dispatch/namespaces/{dispatch_namespace}/scripts/{script_name}/secrets",
-		"get":  "/accounts/{account_id}/workers/dispatch/namespaces/{dispatch_namespace}/scripts/{script_name}/secrets/{secret_name}",
 	},
 	"cloudflare_zero_trust_dex_test": {
 		"list": "/accounts/{account_id}/devices/dex_tests",
@@ -614,14 +611,6 @@ var resourceToEndpoint = map[string]map[string]string{
 	"cloudflare_zero_trust_dlp_entry": {
 		"list": "/accounts/{account_id}/dlp/entries",
 		"get":  "/accounts/{account_id}/dlp/entries/{entry_id}",
-	},
-	"cloudflare_zero_trust_gateway_categories": {
-		"list": "/accounts/{account_id}/gateway/categories",
-		"get":  "/accounts/{account_id}/gateway/categories",
-	},
-	"cloudflare_zero_trust_gateway_app_types": {
-		"list": "/accounts/{account_id}/gateway/app_types",
-		"get":  "/accounts/{account_id}/gateway/app_types",
 	},
 	"cloudflare_zero_trust_gateway_settings": {
 		"list": "",
