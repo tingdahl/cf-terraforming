@@ -6,20 +6,31 @@ license: MPL-2.0
 summary: Terraform tools for Cloudflare.
 version: v0.33.0
 description: >
-      The cf-terraforming tool from https://github.com/cloudflare/cf-terraforming
-      The the snap should follow the upstream project.
-adopt-info: cf-terraforming
+      The cf-terraforming tool from https://github.com/cloudflare/cf-terraforming.
+      The snap should follow the upstream project.
 source-code: https://github.com/tingdahl/cf-terraforming.git
 grade: stable
 base: core24
 
 platforms:
   amd64:
+    build-on: [amd64]
+    build-for: [amd64]
   arm64:
+    build-on: [amd64]
+    build-for: [arm64]
   armhf:
+    build-on: [amd64]
+    build-for: [armhf]
   ppc64el:
+    build-on: [amd64]
+    build-for: [ppc64el]
   s390x:
+    build-on: [amd64]
+    build-for: [s390x]
   riscv64:
+    build-on: [amd64]
+    build-for: [riscv64]
 
 confinement: strict
 
@@ -32,13 +43,34 @@ apps:
 
 parts:
   cf-terraforming:
-    plugin: go
+    plugin: nil
+    source: .
     build-environment:
-      - GOBIN: "$CRAFT_PRIME"
+      - CGO_ENABLED: "0"
     build-snaps:
       - go/1.27/stable
-    source-type: git
     override-build: |
-      make
-      cp ./cf-terraforming $SNAPCRAFT_PART_INSTALL/
-    source: https://github.com/tingdahl/cf-terraforming.git
+      set -eu
+      cd "$CRAFT_PART_SRC"
+      export GOOS=linux
+      case "$CRAFT_ARCH_BUILD_FOR" in
+        armhf)
+          export GOARCH=arm
+          export GOARM=7
+          ;;
+        ppc64el)
+          export GOARCH=ppc64le
+          ;;
+        amd64|arm64|s390x|riscv64)
+          export GOARCH="$CRAFT_ARCH_BUILD_FOR"
+          ;;
+        *)
+          echo "Unsupported architecture: $CRAFT_ARCH_BUILD_FOR" >&2
+          exit 1
+          ;;
+      esac
+      go build \
+        -trimpath \
+        -ldflags="-s -w -X github.com/cloudflare/cf-terraforming/internal/app/cf-terraforming/cmd.versionString=v0.33.0" \
+        -o "$CRAFT_PART_INSTALL/cf-terraforming" \
+        ./cmd/cf-terraforming
